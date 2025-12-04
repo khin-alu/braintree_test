@@ -1,0 +1,117 @@
+<div style="max-width: 600px; margin: 50px auto; padding: 20px; font-family: Arial, sans-serif;">
+  <h1>Braintree Sandbox Payment Test</h1>
+  
+  <div style="margin: 20px 0;">
+    <label for="amount" style="display: block; margin-bottom: 8px; font-weight: bold;">
+      Amount ($):
+    </label>
+    <input 
+      type="number" 
+      id="amount" 
+      value="10.00" 
+      step="0.01" 
+      min="0.01"
+      style="width: 100%; padding: 10px; font-size: 16px; border: 1px solid #ccc; border-radius: 4px;"
+    >
+  </div>
+
+  <div id="dropin-container" style="margin: 20px 0;"></div>
+  
+  <button 
+    id="submit-button" 
+    style="width: 100%; padding: 12px; background-color: #0066cc; color: white; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; font-weight: bold;"
+    disabled
+  >
+    Loading Payment Form...
+  </button>
+
+  <div 
+    id="result" 
+    style="margin-top: 20px; padding: 15px; border-radius: 4px; display: none;"
+  ></div>
+
+</div>
+
+<script>
+  let dropinInstance;
+
+  async function initializeBraintree() {
+    try {
+      const response = await fetch('/payments/client_token');
+      const data = await response.json();
+
+      const button = document.querySelector('#submit-button');
+      
+      dropinInstance = await braintree.dropin.create({
+        authorization: data.clientToken,
+        container: '#dropin-container',
+        card: {
+          cardholderName: {
+            required: true
+          }
+        }
+      });
+
+      button.disabled = false;
+      button.textContent = 'Process Payment';
+      button.style.backgroundColor = '#0066cc';
+
+    } catch (error) {
+      console.error('Error initializing Braintree:', error);
+      showResult('Error initializing payment form. Check console and credentials.', 'error');
+    }
+  }
+
+  document.querySelector('#submit-button').addEventListener('click', async function() {
+    const button = this;
+    const amount = document.querySelector('#amount').value;
+
+    button.disabled = true;
+    button.textContent = 'Processing...';
+
+    try {
+      const { nonce } = await dropinInstance.requestPaymentMethod();
+
+      const response = await fetch('/payments', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'X-CSRF-Token': document.querySelector('[name="csrf-token"]').content
+        },
+        body: JSON.stringify({
+          payment_method_nonce: nonce,
+          amount: amount
+        })
+      });
+
+      const result = await response.json();
+
+      if (result.success) {
+        showResult(
+          `✓ Payment successful! Transaction ID: ${result.transaction_id} - Amount: $${result.amount}`,
+          'success'
+        );
+        dropinInstance.clearSelectedPaymentMethod();
+      } else {
+        showResult(`✗ Payment failed: ${result.message}`, 'error');
+      }
+
+    } catch (error) {
+      showResult(`✗ Error: ${error.message}`, 'error');
+    } finally {
+      button.disabled = false;
+      button.textContent = 'Process Payment';
+    }
+  });
+
+  function showResult(message, type) {
+    const resultDiv = document.querySelector('#result');
+    resultDiv.textContent = message;
+    resultDiv.style.display = 'block';
+    resultDiv.style.backgroundColor = type === 'success' ? '#d4edda' : '#f8d7da';
+    resultDiv.style.color = type === 'success' ? '#155724' : '#721c24';
+    resultDiv.style.border = `1px solid ${type === 'success' ? '#c3e6cb' : '#f5c6cb'}`;
+  }
+
+  initializeBraintree();
+</script>
